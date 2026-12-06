@@ -414,11 +414,15 @@ for f in \
     "$FILES_DIR/usr/share/luci/menu.d/luci-app-musegadget.json" \
     "$FILES_DIR/usr/share/rpcd/acl.d/luci-app-musegadget.json" \
     "$FILES_DIR/www/luci-static/resources/view/musegadget/main.js"; do
-    if [ ! -e "$f" ]; then
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then
         echo "❌ 缺少预期集成文件: $f"
         exit 1
     fi
 done
+if [ "$(readlink "$FILES_DIR/usr/bin/open-box" 2>/dev/null)" != "/opt/open-box/openwrt/bin/open-box" ]; then
+    echo "❌ /usr/bin/open-box 软链目标异常"
+    exit 1
+fi
 
 for forbidden in \
     "$FILES_DIR/opt/open-box/data/openbox.sqlite" \
