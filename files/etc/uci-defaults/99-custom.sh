@@ -216,4 +216,32 @@ else
     echo "未检测到 Docker，跳过防火墙配置。"
 fi
 
+# 启用 Open-Box 服务并将数据/配置目录加入 sysupgrade 保留清单
+if [ -x /etc/init.d/openbox ] || [ -x /etc/init.d/openbox-panel ]; then
+    [ -x /etc/init.d/openbox ] && /etc/init.d/openbox enable
+    [ -x /etc/init.d/openbox-panel ] && /etc/init.d/openbox-panel enable
+    touch /etc/sysupgrade.conf
+    for keep_path in /opt/open-box/data /opt/open-box/etc; do
+        grep -qxF "$keep_path" /etc/sysupgrade.conf 2>/dev/null || echo "$keep_path" >> /etc/sysupgrade.conf
+    done
+    echo "Configured Open-Box services and sysupgrade.conf" >>$LOGFILE
+fi
+
+# 初始化 Muse Gadget 运行用户、状态目录与开机自启（未配对前不会发起连接）
+if [ -x /etc/init.d/musegadget ]; then
+    if ! id muse >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1; then
+        useradd -M -s /bin/bash muse 2>>$LOGFILE || true
+    fi
+    if id muse >/dev/null 2>&1; then
+        mkdir -p /home/muse
+        chown muse /home/muse 2>>$LOGFILE || true
+    fi
+    mkdir -p /etc/musegadget
+    chmod 700 /etc/musegadget
+    touch /etc/sysupgrade.conf
+    grep -qxF "/etc/musegadget" /etc/sysupgrade.conf 2>/dev/null || echo "/etc/musegadget" >> /etc/sysupgrade.conf
+    /etc/init.d/musegadget enable
+    echo "Configured Muse Gadget user, state dir, and service" >>$LOGFILE
+fi
+
 exit 0
