@@ -1,5 +1,15 @@
 name: Build 25.12.x x86-64
 on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'x86-64/build25.sh'
+      - 'x86-64/imm25.config'
+      - 'shell/apk-custom-packages.sh'
+      - 'shell/apk-prepare-packages.sh'
+      - 'files/**'
+      - '.github/workflows/build-x86-64-25.12.x.yml'
   workflow_dispatch:
     inputs:
       luci_version:
@@ -70,14 +80,16 @@ jobs:
 
       - name: Save Custom Router IP into OpenWrt files
         run: |
+          custom_router_ip="${{ github.event.inputs.custom_router_ip || '192.168.100.1' }}"
           mkdir -p "${{ github.workspace }}/custom"
-          echo "${{ github.event.inputs.custom_router_ip }}" > "${{ github.workspace }}/custom/custom_router_ip.txt"
-          echo "您设置的路由器管理地址是:${{ github.event.inputs.custom_router_ip }}"
+          echo "$custom_router_ip" > "${{ github.workspace }}/custom/custom_router_ip.txt"
+          echo "您设置的路由器管理地址是:${custom_router_ip}"
           # 后续步骤会将该文件映射到路由器/etc/config/custom_router_ip.txt 以便用于开机脚本99-custom.sh读取用户设置的ip
       
       - name: Validate PPPoE Inputs
         run: |
-          if [[ "${{ inputs.enable_pppoe }}" == "yes" ]]; then
+          enable_pppoe="${{ inputs.enable_pppoe || 'no' }}"
+          if [[ "$enable_pppoe" == "yes" ]]; then
             if [[ -z "${{ inputs.pppoe_account }}" || -z "${{ inputs.pppoe_password }}" ]]; then
               echo "Error: PPPoE account and password must be provided when PPPoE is enabled!"
               exit 1
@@ -86,7 +98,7 @@ jobs:
       
       - name: Enable Store integration
         run: |
-          if [ "${{ github.event.inputs.enable_store }}" == "true" ]; then
+          if [ "${{ github.event.inputs.enable_store || 'false' }}" == "true" ]; then
             echo 'CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-store"' >> shell/apk-custom-packages.sh
             echo "✅ 已追加 luci-app-store"
           else
@@ -95,7 +107,7 @@ jobs:
 
       - name: Build ImmortalWrt-x86-64-efi 25.12.x
         run: |
-          profile="${{ github.event.inputs.profile }}"
+          profile="${{ github.event.inputs.profile || '1G' }}"
           case "$profile" in
             1G)
               ROOTFS_SIZE=1024
@@ -111,9 +123,10 @@ jobs:
               ;;
           esac
           echo "ROOTFS_SIZE=$ROOTFS_SIZE" >> $GITHUB_ENV
-          include_docker="${{ github.event.inputs.include_docker }}"
-          luci_version="${{ github.event.inputs.luci_version }}"
-          echo "Building for rootfs_size: $profile"
+          include_docker="${{ github.event.inputs.include_docker || 'yes' }}"
+          luci_version="${{ github.event.inputs.luci_version || '25.12.2' }}"
+          enable_pppoe="${{ inputs.enable_pppoe || 'no' }}"
+          echo "Building for rootfs_size: $profile (ImmortalWrt ${luci_version}, docker=${include_docker})"
           docker run --rm -i \
             --user root \
             -v "${{ github.workspace }}/bin:/home/build/immortalwrt/bin" \
@@ -124,26 +137,29 @@ jobs:
             -v "${{ github.workspace }}/x86-64/build25.sh:/home/build/immortalwrt/build.sh" \
             -e PROFILE=$ROOTFS_SIZE \
             -e INCLUDE_DOCKER=$include_docker \
-            -e ENABLE_PPPOE=${{ inputs.enable_pppoe }} \
+            -e ENABLE_PPPOE=$enable_pppoe \
             -e PPPOE_ACCOUNT=${{ inputs.pppoe_account }} \
             -e PPPOE_PASSWORD=${{ inputs.pppoe_password }} \
+            -e GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }} \
           immortalwrt/imagebuilder:x86-64-openwrt-${luci_version} /bin/bash /home/build/immortalwrt/build.sh
           
 
       - name: Create info
         run: |
+          custom_router_ip="${{ github.event.inputs.custom_router_ip || '192.168.100.1' }}"
+          include_docker="${{ github.event.inputs.include_docker || 'yes' }}"
           cat > ${{ github.workspace }}/router-info.md <<EOF
           ## 📡 路由器后台信息
           <a href="https://wkdaily.cpolar.cn/archives/1">
            <img src="https://img.shields.io/badge/若下载慢可套用国内加速站下载-FC7C0D?logo=github&logoColor=fff&labelColor=000&style=for-the-badge"/>
           </a>
           
-          - 🏠 **后台地址**: ${{ github.event.inputs.custom_router_ip }}
+          - 🏠 **后台地址**: ${custom_router_ip}
           - 👤 **用户名**: root
           - 🔑 **密码**: 无
           EOF
 
-          if [ "${{ github.event.inputs.include_docker }}" == "yes" ]; then
+          if [ "$include_docker" == "yes" ]; then
             extra_content="#### 默认带docker"
             echo -e "\n$extra_content" >> ${{ github.workspace }}/router-info.md
           else
@@ -151,6 +167,7 @@ jobs:
           fi
 
       - name: Upload ImmortWrt as release assets
+        if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: Autobuild-x86-64
