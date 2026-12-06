@@ -9,6 +9,7 @@ echo "第三方apk软件包: $CUSTOM_PACKAGES"
 LOGFILE="/tmp/uci-defaults-log.txt"
 FILES_DIR="/home/build/immortalwrt/files"
 PKG_DIR="/home/build/immortalwrt/packages"
+INCLUDE_DOCKER="${INCLUDE_DOCKER:-no}"
 echo "Starting 99-custom.sh at $(date)" >> $LOGFILE
 echo "编译固件大小为: $PROFILE MB"
 echo "Include Docker: $INCLUDE_DOCKER"
@@ -393,6 +394,15 @@ if [ -n "$MANIFEST" ]; then
     if grep -Eq "^luci-app-openclash([[:space:]]|$)" "$MANIFEST"; then
         echo "❌ 构建清单仍包含已移除的 luci-app-openclash"
         exit 1
+    fi
+    if [ "$INCLUDE_DOCKER" != "yes" ]; then
+        for docker_pkg in docker dockerd containerd luci-app-dockerman luci-i18n-dockerman-zh-cn; do
+            if grep -Eq "^${docker_pkg}([[:space:]]|$)" "$MANIFEST"; then
+                echo "❌ INCLUDE_DOCKER=${INCLUDE_DOCKER} 时构建清单仍包含 Docker 相关包: ${docker_pkg}"
+                exit 1
+            fi
+        done
+        echo "✅ 已确认构建清单不包含 Docker 相关软件包"
     fi
     echo "✅ 构建清单校验通过，关键软件包版本："
     grep -E "^(bandix|luci-app-bandix|luci-i18n-bandix-zh-cn|direct-guard|conntrack|kmod-nfnetlink-queue|kmod-nft-queue|kmod-tun|kmod-nft-tproxy|kmod-inet-diag|python3|python3-cryptography|shadow-useradd|bash|curl)([[:space:]]|$)" "$MANIFEST" || true

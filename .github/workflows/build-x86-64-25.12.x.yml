@@ -44,11 +44,11 @@ on:
         description: |
           是否编译 Docker 插件
         required: true
-        default: 'yes'
+        default: 'no'
         type: choice
         options:
-          - 'yes'
           - 'no'
+          - 'yes'
       enable_pppoe:
         description: "是否配置PPPoE拨号信息?"
         required: true
@@ -123,7 +123,7 @@ jobs:
               ;;
           esac
           echo "ROOTFS_SIZE=$ROOTFS_SIZE" >> $GITHUB_ENV
-          include_docker="${{ github.event.inputs.include_docker || 'yes' }}"
+          include_docker="${{ github.event.inputs.include_docker || 'no' }}"
           luci_version="${{ github.event.inputs.luci_version || '25.12.2' }}"
           enable_pppoe="${{ inputs.enable_pppoe || 'no' }}"
           echo "Building for rootfs_size: $profile (ImmortalWrt ${luci_version}, docker=${include_docker})"
@@ -147,7 +147,7 @@ jobs:
       - name: Create info
         run: |
           custom_router_ip="${{ github.event.inputs.custom_router_ip || '192.168.100.1' }}"
-          include_docker="${{ github.event.inputs.include_docker || 'yes' }}"
+          include_docker="${{ github.event.inputs.include_docker || 'no' }}"
           cat > ${{ github.workspace }}/router-info.md <<EOF
           ## 📡 路由器后台信息
           <a href="https://wkdaily.cpolar.cn/archives/1">
