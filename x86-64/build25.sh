@@ -35,6 +35,23 @@ github_api_get() {
     fi
 }
 
+# apk 本地仓库要求文件名为 <name>-<version>.apk（GitHub Release 资产常带 _x86_64/_all 后缀或将 ~ 替换为 .）
+install_canonical_apk() {
+    local src="$1"
+    local dst_dir="$2"
+    local apk_bin="/home/build/immortalwrt/staging_dir/host/bin/apk"
+    [ -x "$apk_bin" ] || apk_bin=$(command -v apk 2>/dev/null || true)
+    local canonical=""
+    if [ -n "$apk_bin" ]; then
+        canonical=$("$apk_bin" adbdump --format json "$src" 2>/dev/null \
+            | python3 -c "import sys,json; i=json.load(sys.stdin)['info']; print(f\"{i['name']}-{i['version']}.apk\")" 2>/dev/null || true)
+    fi
+    if [ -z "$canonical" ]; then
+        canonical=$(basename "$src")
+    fi
+    cp -v "$src" "${dst_dir}/${canonical}"
+}
+
 if [ -z "$CUSTOM_PACKAGES" ]; then
   echo "⚪️ 未选择 任何第三方软件包"
 else
@@ -74,7 +91,9 @@ if echo "$CUSTOM_PACKAGES" | grep -qw "bandix"; then
         && curl -fsSL "$BANDIX_APP_URL" -o "$BANDIX_TMP/$(basename "$BANDIX_APP_URL")" \
         && curl -fsSL "$BANDIX_ZH_URL" -o "$BANDIX_TMP/$(basename "$BANDIX_ZH_URL")"; then
         rm -f "$PKG_DIR"/bandix-*.apk "$PKG_DIR"/luci-app-bandix-*.apk "$PKG_DIR"/luci-i18n-bandix-*.apk
-        cp -v "$BANDIX_TMP"/*.apk "$PKG_DIR/"
+        for apk_file in "$BANDIX_TMP"/*.apk; do
+            install_canonical_apk "$apk_file" "$PKG_DIR" || exit 1
+        done
         echo "✅ 已更新 Bandix 为上游最新 Release APK"
     else
         echo "⚠️ 获取 Bandix 上游最新 Release 失败，继续使用第三方仓库中的 APK"
@@ -104,7 +123,7 @@ if [ "$DG_ACTUAL_SHA" != "$DG_SHA" ]; then
     exit 1
 fi
 rm -f "$PKG_DIR"/direct-guard-*.apk
-cp -v "$DG_TMP/${DG_FILE}" "$PKG_DIR/"
+install_canonical_apk "$DG_TMP/${DG_FILE}" "$PKG_DIR" || exit 1
 rm -rf "$DG_TMP"
 echo "✅ direct-guard APK 校验通过并已放入 packages/"
 
