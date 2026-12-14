@@ -2,17 +2,34 @@
 # 99-custom.sh 就是immortalwrt固件首次启动时运行的脚本 位于固件内的/etc/uci-defaults/99-custom.sh
 # Log file for debugging
 LOGFILE="/etc/config/uci-defaults-log.txt"
-echo "Starting 99-custom.sh at $(date)" >>$LOGFILE
+
+# 检测是否为“保留配置升级”(sysupgrade -c / Web UI 勾选保留配置)：
+# 全新刷机时，以下标记/日志/Dropbear 主机密钥均尚未生成（S10boot 先于 S19dropbear 运行）；
+# 保留配置升级时，sysupgrade 会在 uci-defaults 执行前恢复 /etc/config/ 与 /etc/dropbear/。
+PRESERVED_UPGRADE=0
+if [ -f /etc/config/.custom_initialized ] \
+    || [ -f "$LOGFILE" ] \
+    || [ -f /etc/dropbear/dropbear_ed25519_host_key ] \
+    || [ -f /etc/dropbear/dropbear_rsa_host_key ] \
+    || [ -f /etc/dropbear/dropbear_ecdsa_host_key ]; then
+    PRESERVED_UPGRADE=1
+fi
+
+echo "Starting 99-custom.sh at $(date) (preserved_upgrade=${PRESERVED_UPGRADE})" >>$LOGFILE
+
+if [ "$PRESERVED_UPGRADE" -eq 0 ]; then
 # 设置默认防火墙规则，方便单网口虚拟机首次访问 WebUI 
 # 因为本项目中 单网口模式是dhcp模式 直接就能上网并且访问web界面 避免新手每次都要修改/etc/config/network中的静态ip
 # 当你刷机运行后 都调整好了 你完全可以在web页面自行关闭 wan口防火墙的入站数据
 # 具体操作方法：网络——防火墙 在wan的入站数据 下拉选项里选择 拒绝 保存并应用即可。
 uci set firewall.@zone[1].input='ACCEPT'
 
-# 设置主机名映射，解决安卓原生 TV 无法联网的问题
-uci add dhcp domain
-uci set "dhcp.@domain[-1].name=time.android.com"
-uci set "dhcp.@domain[-1].ip=203.107.6.88"
+# 设置主机名映射，解决安卓原生 TV 无法联网的问题（避免重复追加）
+if ! uci show dhcp 2>/dev/null | grep -q "\.name='time\.android\.com'"; then
+    uci add dhcp domain
+    uci set "dhcp.@domain[-1].name=time.android.com"
+    uci set "dhcp.@domain[-1].ip=203.107.6.88"
+fi
 
 # 检查配置文件pppoe-settings是否存在 该文件由build.sh动态生成
 SETTINGS_FILE="/etc/config/pppoe-settings"
@@ -134,19 +151,6 @@ uci delete ttyd.@ttyd[0].interface
 uci set dropbear.@dropbear[0].Interface=''
 uci commit
 
-# 设置编译作者信息
-FILE_PATH="/etc/openwrt_release"
-NEW_DESCRIPTION="Packaged by wukongdaily"
-sed -i "s/DISTRIB_DESCRIPTION='[^']*'/DISTRIB_DESCRIPTION='$NEW_DESCRIPTION'/" "$FILE_PATH"
-
-# 若luci-app-advancedplus (进阶设置)已安装 则去除zsh的调用 防止命令行报 /usb/bin/zsh: not found的提示
-if [ -f /usr/lib/lua/luci/controller/advancedplus.lua ]; then
-    sed -i '/\/usr\/bin\/zsh/d' /etc/profile
-    sed -i '/\/bin\/zsh/d' /etc/init.d/advancedplus
-    sed -i '/\/usr\/bin\/zsh/d' /etc/init.d/advancedplus
-    echo "fix ttyd show msg: /usb/bin/zsh: not found" >>$LOGFILE
-fi
-
 # 只有安装了 luci-app-quickfile 才执行
 if [ -f /usr/bin/quickfile ]; then
     uci set nginx.global.uci_enable='true'
@@ -215,6 +219,22 @@ EOF
 else
     echo "未检测到 Docker，跳过防火墙配置。"
 fi
+else
+    echo "Preserved sysupgrade detected; skipping network/firewall/nginx/dropbear/ttyd overwrite." >>$LOGFILE
+fi
+
+# 设置编译作者信息
+FILE_PATH="/etc/openwrt_release"
+NEW_DESCRIPTION="Packaged by wukongdaily"
+sed -i "s/DISTRIB_DESCRIPTION='[^']*'/DISTRIB_DESCRIPTION='$NEW_DESCRIPTION'/" "$FILE_PATH"
+
+# 若luci-app-advancedplus (进阶设置)已安装 则去除zsh的调用 防止命令行报 /usb/bin/zsh: not found的提示
+if [ -f /usr/lib/lua/luci/controller/advancedplus.lua ]; then
+    sed -i '/\/usr\/bin\/zsh/d' /etc/profile
+    sed -i '/\/bin\/zsh/d' /etc/init.d/advancedplus
+    sed -i '/\/usr\/bin\/zsh/d' /etc/init.d/advancedplus
+    echo "fix ttyd show msg: /usb/bin/zsh: not found" >>$LOGFILE
+fi
 
 # 启用 Open-Box 服务并将数据/配置目录加入 sysupgrade 保留清单
 if [ -x /etc/init.d/openbox ] || [ -x /etc/init.d/openbox-panel ]; then
@@ -244,4 +264,5 @@ if [ -x /etc/init.d/musegadget ]; then
     echo "Configured Muse Gadget user, state dir, and service" >>$LOGFILE
 fi
 
+touch /etc/config/.custom_initialized
 exit 0
